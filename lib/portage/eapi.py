@@ -183,6 +183,7 @@ _eapi_attrs = collections.namedtuple(
         "idepend",
         "iuse_defaults",
         "iuse_effective",
+        "iuse_runtime",
         "masked_use",
         "posixish_locale",
         "path_variables_end_with_trailing_slash",
@@ -212,6 +213,9 @@ _eapi_attrs = collections.namedtuple(
 
 # Experimental EAPIs that support MASKED_USE (bug 790422).
 _masked_use_eapis = frozenset(["10-pre"])
+
+# Experimental EAPIs that support IUSE_RUNTIME (GLEP 62, bug 453618).
+_iuse_runtime_eapis = frozenset(["10-pre"])
 
 
 class Eapi:
@@ -272,6 +276,7 @@ def _get_eapi_attrs(eapi_str: Optional[str]) -> _eapi_attrs:
             idepend=False,
             iuse_defaults=True,
             iuse_effective=False,
+            iuse_runtime=True,
             masked_use=True,
             path_variables_end_with_trailing_slash=False,
             pkg_pretend=True,
@@ -315,6 +320,7 @@ def _get_eapi_attrs(eapi_str: Optional[str]) -> _eapi_attrs:
             idepend=eapi >= Eapi("8"),
             iuse_defaults=eapi >= Eapi("1"),
             iuse_effective=eapi >= Eapi("5"),
+            iuse_runtime=eapi_str in _iuse_runtime_eapis,
             masked_use=eapi_str in _masked_use_eapis,
             path_variables_end_with_trailing_slash=eapi <= Eapi("6"),
             pkg_pretend=eapi >= Eapi("4"),
