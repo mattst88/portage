@@ -55,7 +55,17 @@ def fake_vartree_options(myopts):
         "ignore_built_slot_operator_deps": (
             myopts.get("--ignore-built-slot-operator-deps", "n") == "y"
         ),
+        "runtime_use": runtime_use_updates_enabled(myopts),
     }
+
+
+def runtime_use_updates_enabled(myopts):
+    """
+    Return True if the IUSE_RUNTIME flags of installed packages should
+    be updated to the current configuration. Like a rebuild for changed
+    USE flags, this happens with --newuse or --changed-use.
+    """
+    return "--newuse" in myopts or myopts.get("--reinstall") == "changed-use"
 
 
 class FakeVartree(vartree):
@@ -78,9 +88,11 @@ class FakeVartree(vartree):
         dynamic_deps=False,
         ignore_built_slot_operator_deps=False,
         soname_deps=False,
+        runtime_use=False,
     ):
         self._root_config = root_config
         self._dynamic_deps = dynamic_deps
+        self._runtime_use = runtime_use
         self._ignore_built_slot_operator_deps = ignore_built_slot_operator_deps
         if pkg_root_config is None:
             pkg_root_config = self._root_config
@@ -382,6 +394,8 @@ class FakeVartree(vartree):
             root_config=self._pkg_root_config,
             type_name="installed",
         )
+        if self._runtime_use:
+            pkg = pkg.with_runtime_use()
 
         self._pkg_cache[pkg] = pkg
         return pkg

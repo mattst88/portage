@@ -637,6 +637,8 @@ class Display:
                     self.counters.binary += 1
             elif pkg_info.operation == "uninstall":
                 self.counters.uninst += 1
+            elif pkg_info.operation == "runtime-use":
+                self.counters.runtime_use += 1
         if pkg.type_name == "ebuild":
             pkg_info.ebuild_path = self.portdb.findname(
                 pkg.cpv, myrepo=pkg_info.repo_name
@@ -678,6 +680,12 @@ class Display:
                 if cp_matches:
                     # Use highest installed other-slot package instance.
                     pkg_info.previous_pkg = cp_matches[-1]
+
+        if pkg.operation == "runtime-use":
+            # The installed instance already carries the new flags, so
+            # show the change relative to the vdb.
+            node, vdb_use = self.conf.runtime_use_updates[pkg]
+            pkg_info.previous_pkg = node.with_use(vdb_use)
 
         return pkg_info
 

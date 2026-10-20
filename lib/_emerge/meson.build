@@ -55,6 +55,7 @@ py.install_sources(
         'PackageArg.py',
         'PackageMerge.py',
         'PackagePhase.py',
+        'PackageRuntimeUse.py',
         'PackageUninstall.py',
         'PackageVirtualDbapi.py',
         'Package.py',

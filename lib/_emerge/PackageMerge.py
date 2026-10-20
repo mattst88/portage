@@ -34,7 +34,11 @@ class PackageMerge(CompositeTask):
         pkg = self.merge.pkg
         pkg_count = self.merge.pkg_count
 
-        if pkg.installed:
+        if pkg.operation == "runtime-use":
+            action_desc = "Updating runtime USE flags of"
+            preposition = "in"
+            counter_str = ""
+        elif pkg.installed:
             action_desc = "Uninstalling"
             preposition = "from"
             counter_str = ""
@@ -61,6 +65,10 @@ class PackageMerge(CompositeTask):
 
         if self.postinst_failure:
             action_desc = "Failed"
+            preposition = "in"
+            counter_str = ""
+        elif pkg.operation == "runtime-use":
+            action_desc = "Completed runtime USE update of"
             preposition = "in"
             counter_str = ""
         else:

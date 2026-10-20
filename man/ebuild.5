@@ -666,7 +666,12 @@ override them.
 .TP
 .B IUSE_RUNTIME
 A list of the \fBIUSE\fR flags (without + or - prefixes) that only control
-optional runtime dependencies, as described in GLEP 62.
+optional runtime dependencies, as described in GLEP 62. Changing such a
+flag does not require the package to be rebuilt: when \fB\-\-newuse\fR or
+\fB\-\-changed\-use\fR is given, \fBemerge\fR(1) merges the new
+dependencies and then updates the flag of the installed package in place,
+and binary packages are used regardless of the values that these flags
+were built with.
 
 Flags listed in \fBIUSE_RUNTIME\fR must also be listed in \fBIUSE\fR. They
 may be referenced in \fBRDEPEND\fR, \fBPDEPEND\fR, and \fBREQUIRED_USE\fR,
