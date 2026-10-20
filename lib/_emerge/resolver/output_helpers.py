@@ -111,8 +111,6 @@ class _PackageCounters:
         myoutput.append(f"Total: {total_installs} package")
         if total_installs != 1:
             myoutput.append("s")
-        if total_installs != 0:
-            myoutput.append(" (")
         if self.upgrades > 0:
             details.append(f"{self.upgrades} upgrade")
             if self.upgrades > 1:
@@ -141,9 +139,8 @@ class _PackageCounters:
                 details[-1] += "s"
         if self.interactive > 0:
             details.append(f"{self.interactive} {colorize('WARN', 'interactive')}")
-        myoutput.append(", ".join(details))
-        if total_installs != 0:
-            myoutput.append(")")
+        if details:
+            myoutput.append(f" ({', '.join(details)})")
         myoutput.append(f", Size of downloads: {localized_size(self.totalsize)}")
         if self.restrict_fetch:
             myoutput.append(f"\nFetch Restriction: {self.restrict_fetch} package")
