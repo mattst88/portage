@@ -101,6 +101,7 @@ class _PackageCounters:
         self.restrict_fetch_satisfied = 0
         self.interactive = 0
         self.binary = 0
+        self.runtime_use = 0
 
     def __str__(self):
         total_installs = (
@@ -136,6 +137,10 @@ class _PackageCounters:
         if self.uninst > 0:
             details.append(f"{self.uninst} uninstall")
             if self.uninst > 1:
+                details[-1] += "s"
+        if self.runtime_use > 0:
+            details.append(f"{self.runtime_use} runtime USE update")
+            if self.runtime_use > 1:
                 details[-1] += "s"
         if self.interactive > 0:
             details.append(f"{self.interactive} {colorize('WARN', 'interactive')}")
@@ -231,6 +236,7 @@ class _DisplayConfig:
 
         self.blocker_parents = dynamic_config._blocker_parents
         self.reinstall_nodes = dynamic_config._reinstall_nodes
+        self.runtime_use_updates = dynamic_config._runtime_use_updates
         self.digraph = dynamic_config.digraph
         self.blocker_uninstalls = dynamic_config._blocker_uninstalls
         self.package_tracker = dynamic_config._package_tracker
@@ -393,6 +399,16 @@ def _tree_display(conf, mylist):
         if upgrade_node is not None and uninstall not in executed_uninstalls:
             for blocker in uninstall_parents:
                 mygraph.add(upgrade_node, blocker)
+
+    # Show runtime USE update tasks in place of the corresponding
+    # installed package nodes.
+    for task, (inst_pkg, _) in conf.runtime_use_updates.items():
+        if inst_pkg not in mygraph:
+            continue
+        for parent in mygraph.parent_nodes(inst_pkg):
+            mygraph.add(task, parent)
+        for child in mygraph.child_nodes(inst_pkg):
+            mygraph.add(child, task)
 
     if conf.unordered_display:
         display_list = _unordered_tree_display(mygraph, mylist)

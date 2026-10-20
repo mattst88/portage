@@ -953,7 +953,7 @@ class Scheduler(PollScheduler):
     def _pkg_needs_pretend(self, pkg):
         return (
             isinstance(pkg, Package)
-            and pkg.operation != "uninstall"
+            and pkg.operation == "merge"
             and pkg.eapi not in ("0", "1", "2", "3")
             and "pretend" in pkg.defined_phases
         )
@@ -2593,7 +2593,7 @@ class Scheduler(PollScheduler):
 
     def _task(self, pkg):
         pkg_to_replace = None
-        if pkg.operation != "uninstall":
+        if not pkg.installed:
             vardb = pkg.root_config.trees["vartree"].dbapi
             previous_cpv = [
                 x for x in vardb.match(pkg.slot_atom) if portage.cpv_getkey(x) == pkg.cp

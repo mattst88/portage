@@ -529,7 +529,10 @@ Tells emerge to include installed packages where USE flags have
 changed since installation. This option also implies the
 \fB\-\-selective\fR option. Unlike \fB\-\-newuse\fR, the
 \fB\-\-changed\-use\fR option does not trigger reinstallation when
-flags that the user has not enabled are added or removed.
+flags that the user has not enabled are added or removed. Changes to
+runtime\-switchable flags (\fBIUSE_RUNTIME\fR, see \fBebuild\fR(5)) do
+not trigger reinstallation, but update the flags of the installed package
+after merging any new dependencies.
 .TP
 .BR "\-\-circular\-deps\-report [ text | json ]"
 Selects the format of the circular dependency report. The default,
@@ -852,6 +855,11 @@ settings. If you would like to skip rebuilds for which disabled flags have
 been added to or removed from IUSE, see the related
 \fB\-\-changed\-use\fR option. If you would like to skip rebuilds for
 specific packages, see the \fB\-\-exclude\fR option.
+
+Changes to runtime\-switchable flags (\fBIUSE_RUNTIME\fR, see
+\fBebuild\fR(5)) do not trigger reinstallation. Instead, emerge merges any
+new dependencies and then updates the flags of the installed package,
+which is shown as a \fBruntime\-use\fR task in the merge list.
 .TP
 .BR \-\-nobindeps
 Prefer ebuilds for any dependencies and select binary packages only for the

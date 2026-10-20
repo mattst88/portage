@@ -92,7 +92,7 @@ from _emerge.DependencyArg import DependencyArg
 from _emerge.DepPriority import DepPriority
 from _emerge.DepPriorityNormalRange import DepPriorityNormalRange
 from _emerge.DepPrioritySatisfiedRange import DepPrioritySatisfiedRange
-from _emerge.FakeVartree import FakeVartree
+from _emerge.FakeVartree import FakeVartree, runtime_use_updates_enabled
 from _emerge.is_valid_package_atom import (
     insert_category_into_atom,
     is_valid_package_atom,
@@ -343,6 +343,10 @@ class _frozen_depgraph_config:
         ignore_built_slot_operator_deps = (
             myopts.get("--ignore-built-slot-operator-deps", "n") == "y"
         )
+        # Removal actions have to see the installed packages as they are.
+        self.runtime_use = (
+            runtime_use_updates_enabled(myopts) and "remove" not in params
+        )
         for myroot in trees:
             self.trees[myroot] = {}
             # Create a RootConfig instance that references
@@ -361,6 +365,7 @@ class _frozen_depgraph_config:
                 dynamic_deps=dynamic_deps,
                 ignore_built_slot_operator_deps=ignore_built_slot_operator_deps,
                 soname_deps=self.soname_deps_enabled,
+                runtime_use=self.runtime_use,
             )
             self.pkgsettings[myroot] = portage.config(
                 clone=self.trees[myroot]["vartree"].settings
@@ -647,6 +652,9 @@ class _dynamic_depgraph_config:
         self._allow_backtracking = allow_backtracking
         # Maps nodes to the reasons they were selected for reinstallation.
         self._reinstall_nodes = {}
+        # Maps runtime USE update tasks to the corresponding installed
+        # package node and its USE in the vdb.
+        self._runtime_use_updates = {}
         # Contains a filtered view of preferred packages that are selected
         # from available repositories.
         self._filtered_trees = {}
@@ -4207,7 +4215,13 @@ class depgraph:
         dep_stack = self._dynamic_config._dep_stack
         if "recurse" not in self._dynamic_config.myparams:
             return 1
-        if pkg.installed and not recurse:
+        if (
+            pkg.installed
+            and not recurse
+            # The new dependencies of a runtime USE update have to be
+            # pulled in regardless of depth.
+            and self._runtime_use_vdb_use(pkg) is None
+        ):
             dep_stack = self._dynamic_config._ignored_deps
 
         if not previously_added:
@@ -8699,11 +8713,7 @@ class depgraph:
                                     chain(pkgsettings.useforce, pkgsettings.usemask)
                                 )
                             cur_iuse = iuses
-                            # Changes to the flags of installed packages
-                            # still trigger a rebuild.
-                            runtime_flags = (
-                                frozenset() if installed else pkg.iuse_runtime
-                            )
+                            runtime_flags = pkg.iuse_runtime
                             if myeb and not usepkgonly and not useoldpkg:
                                 cur_iuse = myeb.iuse.all
                                 runtime_flags = runtime_flags.intersection(
@@ -8768,7 +8778,13 @@ class depgraph:
                             cur_use = self._pkg_use_enabled(pkg)
                             cur_iuse = pkg.iuse.all
                             reinstall_for_flags = self._reinstall_for_flags(
-                                pkg, forced_flags, old_use, old_iuse, cur_use, cur_iuse
+                                pkg,
+                                forced_flags,
+                                old_use,
+                                old_iuse,
+                                cur_use,
+                                cur_iuse,
+                                inst_pkg.iuse_runtime.intersection(pkg.iuse_runtime),
                             )
                             if reinstall_for_flags:
                                 reinstall = True
@@ -9882,6 +9898,84 @@ class depgraph:
 
         self._process_slot_conflicts()
 
+    def _find_runtime_use_updates(self):
+        """
+        Find the installed packages in the graph whose IUSE_RUNTIME flags
+        differ from the vdb, and create tasks to update them.
+
+        @rtype: dict
+        @return: maps each task to the installed package node and its
+                USE in the vdb
+        """
+        updates = self._dynamic_config._runtime_use_updates
+        updates.clear()
+        # With --nodeps, the new dependencies would not be merged, and a
+        # flag must not be recorded as enabled while they are missing.
+        if (
+            not self._frozen_config.runtime_use
+            or "--nodeps" in self._frozen_config.myopts
+        ):
+            return updates
+
+        for node in self._dynamic_config.digraph:
+            if not (
+                isinstance(node, Package)
+                and node.operation == "nomerge"
+                # Skip packages that are going to be replaced.
+                and self._dynamic_config._package_tracker.contains(node)
+            ):
+                continue
+            vdb_use = self._runtime_use_vdb_use(node)
+            if vdb_use is None:
+                continue
+            task = Package(
+                built=True,
+                cpv=node.cpv,
+                installed=True,
+                metadata=node._raw_metadata,
+                operation="runtime-use",
+                root_config=node.root_config,
+                type_name="installed",
+            )
+            updates[task] = (node, vdb_use)
+        return updates
+
+    def _runtime_use_vdb_use(self, pkg):
+        """
+        If the IUSE_RUNTIME flags of an installed package are going to be
+        updated, return its USE in the vdb, otherwise None.
+        """
+        if not (pkg.installed and pkg.iuse_runtime and self._frozen_config.runtime_use):
+            return None
+        vardb = self._frozen_config._trees_orig[pkg.root]["vartree"].dbapi
+        try:
+            (vdb_use,) = vardb.aux_get(pkg.cpv, ["USE"])
+        except KeyError:
+            return None
+        vdb_use = frozenset(vdb_use.split())
+        if vdb_use.intersection(pkg.iuse_runtime) == pkg.use.enabled.intersection(
+            pkg.iuse_runtime
+        ):
+            return None
+        return vdb_use
+
+    @staticmethod
+    def _add_runtime_use_task(graph, task, node):
+        """
+        Add a runtime USE update task to the graph, after the children of
+        the installed package node and before its parents, so that a flag
+        is never recorded as enabled while its dependencies are missing.
+        """
+        graph.add(task, None)
+        for child, priorities in list(graph.nodes[node][0].items()):
+            for priority in priorities:
+                graph.add(child, task, priority=priority)
+        for parent, priorities in list(graph.nodes[node][1].items()):
+            if not isinstance(parent, Package):
+                continue
+            for priority in priorities:
+                graph.add(task, parent, priority=priority)
+
     def _serialize_tasks(self):
         debug = "--debug" in self._frozen_config.myopts
 
@@ -9895,6 +9989,10 @@ class depgraph:
 
         scheduler_graph = self._dynamic_config.digraph.copy()
 
+        runtime_use_updates = self._find_runtime_use_updates()
+        for task, (node, _) in runtime_use_updates.items():
+            self._add_runtime_use_task(scheduler_graph, task, node)
+
         if "--nodeps" in self._frozen_config.myopts:
             # Preserve the package order given on the command line.
             return (
@@ -9907,6 +10005,8 @@ class depgraph:
             )
 
         mygraph = self._dynamic_config.digraph.copy()
+        for task, (node, _) in runtime_use_updates.items():
+            self._add_runtime_use_task(mygraph, task, node)
 
         # Wrap mygraph so an incremental leaf frontier stays in sync with every
         # mutation, then drive the asap/leaf-scan selection from it instead of
@@ -9940,7 +10040,11 @@ class depgraph:
 
         while True:
             for node in mygraph.root_nodes():
-                if not isinstance(node, Package) or node.installed or node.onlydeps:
+                if (
+                    not isinstance(node, Package)
+                    or (node.installed and node.operation != "runtime-use")
+                    or node.onlydeps
+                ):
                     removed_nodes.add(node)
             if removed_nodes:
                 mygraph.difference_update(removed_nodes)
@@ -10757,6 +10861,10 @@ class depgraph:
 
             for node in selected_nodes:
                 if isinstance(node, Package) and node.operation == "nomerge":
+                    continue
+
+                if isinstance(node, Package) and node.operation == "runtime-use":
+                    retlist.append(node)
                     continue
 
                 # Handle interactions between blockers

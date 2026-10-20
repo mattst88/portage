@@ -706,6 +706,8 @@ class Package(Task):
                 s += f" in '{self.root_config.settings['ROOT']}'"
             if self.operation == "uninstall":
                 s += " scheduled for uninstall"
+            elif self.operation == "runtime-use":
+                s += " scheduled for runtime USE update"
         else:
             if self.operation == "merge":
                 s += " scheduled for merge"

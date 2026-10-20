@@ -10,6 +10,7 @@ from _emerge.AsynchronousTask import AsynchronousTask
 from _emerge.Binpkg import Binpkg
 from _emerge.CompositeTask import CompositeTask
 from _emerge.EbuildBuild import EbuildBuild
+from _emerge.PackageRuntimeUse import PackageRuntimeUse
 from _emerge.PackageUninstall import PackageUninstall
 
 
@@ -42,7 +43,7 @@ class MergeListItem(CompositeTask):
         build_opts = self.build_opts
 
         if pkg.installed:
-            # uninstall,  executed by self.merge()
+            # uninstall or runtime USE update, executed by self.merge()
             self.returncode = os.EX_OK
             self._async_wait()
             return
@@ -134,9 +135,16 @@ class MergeListItem(CompositeTask):
         ldpath_mtimes = mtimedb["ldpath"]
 
         if pkg.installed:
-            if not (
-                build_opts.buildpkgonly or build_opts.fetchonly or build_opts.pretend
-            ):
+            if build_opts.buildpkgonly or build_opts.fetchonly or build_opts.pretend:
+                task = AsynchronousTask()
+            elif pkg.operation == "runtime-use":
+                task = PackageRuntimeUse(
+                    background=self.background,
+                    pkg=pkg,
+                    scheduler=scheduler,
+                    settings=settings,
+                )
+            else:
                 task = PackageUninstall(
                     background=self.background,
                     ldpath_mtimes=ldpath_mtimes,
@@ -146,9 +154,6 @@ class MergeListItem(CompositeTask):
                     settings=settings,
                     world_atom=world_atom,
                 )
-
-            else:
-                task = AsynchronousTask()
 
         elif build_opts.fetchonly or build_opts.buildpkgonly:
             task = AsynchronousTask()
